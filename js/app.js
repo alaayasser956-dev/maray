@@ -121,7 +121,7 @@ function frame(now) {
     let shown;
     if (side) {
       t = 5; if (Math.abs(y - topOf(5)) > 2) scrollTo(0, topOf(5));
-      side.u = calm.matches ? (side.dir > 0 ? 1 : 0) : clamp(side.u + (side.dir * dt) / 5.5);
+      side.u = calm.matches ? (side.dir > 0 ? 1 : 0) : clamp(side.u + (side.dir * dt) / (side.dir > 0 ? 5.5 : 2.8));
       const u = side.u; shown = reel?.draw(now, dt, STOPS[5].still, UPSTAIRS.still, 'bedroom', warp('bedroom', ease(u)));
       paintCap(caps[5], u * 1.2); paintCap(caps[LAST + 1], (u - 1) * 0.6, false, true);
       if (side.dir < 0 && u <= 0) { side = null; t = 5; }
