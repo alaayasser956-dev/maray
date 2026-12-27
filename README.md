@@ -17,6 +17,7 @@ python3 -m http.server 8000
 - `js/data.js`: stops of the journey, home types, prices, availability and map pins
 - `js/app.js`: scroll camera, captions, floor plan, map and booking
 - `js/reel.js`: draws the picture; scroll position picks the video frame, and each stop resolves into a still with depth
+- `js/frames.js`: decodes video frames ahead of the camera; the camera never moves faster than frames are ready
 - `js/warps.js`: evens out the camera speed in each shot
 - `img/`: stills (`-s` is the small version, `d-` is a depth map)
 - `video/`: shots encoded for scrubbing (`-p` is the portrait crop for phones)
