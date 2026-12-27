@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Maray lake homes</title>
+<meta name="claude:search" content="A cinematic, full-screen website for a concept lake and golf community in Dubai. Move through a five-scene film from the air to the front door, pick any of 42 homes on an aerial map, then walk through a furnished villa by day or evening and request a visit. Photoreal, quiet and immersive; a real estate developer or property launch site with a virtual house tour.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d2422">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Tenor+Sans&display=swap">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body data-mode="film" data-at="arrive">
+
+<div id="stage" aria-hidden="true">
+  <img id="poster" src="img/arrive-s.webp" srcset="img/arrive-s.webp 1280w, img/arrive.webp 2400w" sizes="max(100vw, 178vh)" alt="">
+  <canvas id="lens"></canvas>
+  <div id="clips"></div>
+</div>
+<div class="shade" aria-hidden="true"></div>
+
+<header>
+  <a class="mark" href="#film" id="to-film">Maray</a>
+  <nav aria-label="Main">
+    <a href="#homes" id="to-homes">Homes</a>
+    <a href="#tour" id="to-tour">Villa tour</a>
+    <button type="button" class="solid" id="to-visit">Book a visit</button>
+  </nav>
+</header>
+
+<main>
+  <section id="film" aria-label="Film">
+    <div id="caption" aria-live="polite">
+      <h1 id="cap-title">Maray</h1>
+      <p id="cap-text">Forty-two homes around one lake, inside a golf course in Dubai.</p>
+      <div id="cap-acts" hidden>
+        <button type="button" class="solid" id="enter">Step inside</button>
+        <button type="button" class="line" id="choose">Choose a home</button>
+      </div>
+    </div>
+    <div class="foot">
+      <nav id="chapters" aria-label="Scenes"></nav>
+      <button type="button" id="next"><span id="next-name">The lake</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 12.5 12 19l6.5-6.5"/></svg></button>
+    </div>
+    <p class="note">Concept project. Images, prices and availability are illustrative.</p>
+  </section>
+
+  <section id="tour" aria-label="Villa tour" hidden>
+    <div id="spots"></div>
+    <div class="room"><h2 id="room-name">Entrance</h2><p id="room-home">Lake villa</p></div>
+    <svg id="plan" viewBox="-2 -2 104 108" role="img" aria-label="Floor plan showing where you are"></svg>
+    <div class="bar">
+      <div id="rooms" role="group" aria-label="Rooms"></div>
+      <div id="mood" role="group" aria-label="Time of day">
+        <button type="button" data-mood="light">Day</button><button type="button" data-mood="dark">Evening</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="homes" aria-label="Choose a home" hidden>
+    <div id="map"><div id="sheet"><img id="aerial" alt="Aerial view of the community: homes around an oval lake with an island green, golf fairways outside" draggable="false"><div id="pins"></div></div></div>
+    <div class="filter" id="filter">
+      <p id="count" aria-live="polite"></p><span id="hint" hidden>Drag the map, tap a number</span>
+      <div id="types" role="group" aria-label="Home type"></div>
+      <label><input type="checkbox" id="only-open"> Available only</label>
+    </div>
+    <div class="zoom"><button type="button" id="zin" aria-label="Zoom in">+</button><button type="button" id="zout" aria-label="Zoom out">−</button></div>
+    <aside id="card" aria-label="Selected home" hidden></aside>
+  </section>
+</main>
+
+<dialog id="visit" aria-labelledby="visit-title">
+  <form id="visit-form" novalidate>
+    <button type="button" class="x" id="visit-close" aria-label="Close">×</button>
+    <h2 id="visit-title">Book a visit</h2>
+    <label for="v-home">Home</label><select id="v-home"></select>
+    <label for="v-name">Name</label><input id="v-name" autocomplete="name" required>
+    <label for="v-phone">Phone or WhatsApp</label><input id="v-phone" type="tel" autocomplete="tel" placeholder="+971 50 555 0100" required>
+    <label for="v-day">Preferred day</label><input id="v-day" type="date" required>
+    <p id="visit-error" role="alert"></p>
+    <button class="solid" type="submit">Request visit</button>
+  </form>
+  <div id="visit-done" hidden tabindex="-1"><h2>Request ready</h2><p id="visit-sum"></p><p>This is a demo, so nothing was sent. On the live site it would go to the sales team.</p><button type="button" class="solid" id="visit-ok">Back to Maray</button></div>
+</dialog>
+<noscript><p class="nojs">Maray is an interactive film and needs JavaScript to run.</p></noscript>
+<script type="module" src="js/app.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
