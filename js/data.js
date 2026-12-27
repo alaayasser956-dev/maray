@@ -1,12 +1,20 @@
 // All project content: chapters, home types, prices, pins and rooms.
 // Everything here is sample data for a concept. Pin positions are percentages of img/map.
-export const CHAPTERS = [
-  { id: 'arrive', name: 'Arrival', title: 'Maray', text: 'Forty-two homes around one lake, inside a golf course in Dubai.' },
-  { id: 'lake', name: 'The lake', title: 'The lake comes first', text: 'Fourteen villas stand at the water, each with a pool terrace facing it.', clip: 'lake' },
-  { id: 'golf', name: 'The course', title: 'Play to an island', text: 'The signature par 3 sits out on the lake. The fairways wrap around every home.', clip: 'golf' },
-  { id: 'club', name: 'The clubhouse', title: 'Evenings by the water', text: 'Dining, a pool and a pier, a short walk from every front door.', clip: 'club' },
-  { id: 'home', name: 'Your home', title: 'The door is open', text: 'Walk through a five-bedroom lake villa, or choose your home on the map.', clip: 'home' },
+// The journey, in order. Each stop is a still; `clip` is the shot that flies there from the stop before.
+// dot: where the visitor stands on the floor plan. day: the room also has a daytime still.
+export const STOPS = [
+  { id: 'arrive', still: 'arrive', name: 'Arrival', title: 'Maray', text: 'Forty-two homes around one lake, inside a golf course in Dubai.' },
+  { id: 'lake', still: 'lake', clip: 'lake', name: 'The lake', title: 'The lake comes first', text: 'Fourteen villas stand at the water, each with a pool terrace facing it.' },
+  { id: 'golf', still: 'golf', clip: 'golf', name: 'The course', title: 'Play to an island', text: 'The signature par 3 sits out on the lake. The fairways wrap around every home.' },
+  { id: 'club', still: 'club', clip: 'club', name: 'The clubhouse', title: 'Evenings by the water', text: 'Dining, a pool and a pier, a short walk from every front door.' },
+  { id: 'home', still: 'home', clip: 'home', name: 'The villa', title: 'The door is open', text: 'A five-bedroom lake villa. Keep scrolling and walk in.', dot: [54, 112] },
+  { id: 'hall', still: 'hall-dark', clip: 'enter', name: 'Entrance', title: 'Entrance', text: 'You see the lake from the front door.', dot: [54, 78], day: 'hall-light', up: true },
+  { id: 'living', still: 'living-dark', clip: 'living', name: 'Living room', title: 'Living room', text: 'Green marble on one side, a full wall of glass on the other.', dot: [33, 38], day: 'living-light' },
+  { id: 'kitchen', still: 'kitchen-dark', clip: 'kitchen', name: 'Kitchen', title: 'Kitchen', text: 'A marble island for four, looking out to the pool.', dot: [80, 38], day: 'kitchen-light' },
+  { id: 'terrace', still: 'terrace-dark', clip: 'terrace', name: 'Terrace', title: 'Terrace', text: 'Your pool, then the lake.', dot: [62, 10], day: 'terrace-light', end: true },
 ];
+// upstairs is a side trip from the entrance
+export const UPSTAIRS = { id: 'bedroom', still: 'bedroom-dark', clip: 'bedroom', name: 'Main bedroom', title: 'Main bedroom', text: 'Upstairs, facing the water.', dot: [35, 38], day: 'bedroom-light', side: true };
 
 export const TYPES = {
   villa: { name: 'Lake villa', plural: 'Lake villas', beds: 5, baths: 6, area: '5,920', price: 11.8, view: 'Lake', img: 'villa',
@@ -36,12 +44,3 @@ export const HOMES = PINS.map(([n, type, x, y]) => ({
 }));
 // attached homes share one pin until the map is zoomed in
 export const ROWS = [[15, 18], [19, 20], [21, 22], [23, 26], [27, 28], [29, 30], [31, 34], [35, 36], [37, 38], [39, 42]];
-
-// go: places in the picture that lead to another room, in percent of the still
-export const ROOMS = [
-  { id: 'hall', name: 'Entrance', dot: [54, 78], go: [['living', 36, 64], ['kitchen', 81, 62], ['bedroom', 88, 30]] },
-  { id: 'living', name: 'Living room', dot: [33, 38], go: [['terrace', 91, 60], ['kitchen', 50, 92]] },
-  { id: 'kitchen', name: 'Kitchen', dot: [80, 38], go: [['terrace', 12, 50], ['living', 45, 88]] },
-  { id: 'bedroom', name: 'Main bedroom', dot: [35, 38], up: true, go: [['terrace', 78, 66], ['hall', 10, 66]] },
-  { id: 'terrace', name: 'Terrace', dot: [62, 12], go: [['living', 5, 62], ['kitchen', 40, 90]] },
-];

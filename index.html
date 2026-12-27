@@ -3,61 +3,61 @@
 <head>
 <meta charset="utf-8">
 <title>Maray lake homes</title>
-<meta name="claude:search" content="A cinematic, full-screen website for a concept lake and golf community in Dubai. Move through a five-scene film from the air to the front door, pick any of 42 homes on an aerial map, then walk through a furnished villa by day or evening and request a visit. Photoreal, quiet and immersive; a real estate developer or property launch site with a virtual house tour.">
+<meta name="claude:search" content="A cinematic website for a concept lake and golf community in Dubai. Scrolling flies one unbroken camera shot from the air, over the lake and through the front door of a villa, then walks room to room to the terrace. Choose from 42 homes on an aerial map and request a visit. Photoreal, quiet and immersive; a real estate developer or property launch site with a virtual house tour.">
+<meta name="description" content="Forty-two homes around one lake, inside a golf course in Dubai. Fly in, walk through a villa and choose a home. A concept project.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0d2422">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Tenor+Sans&display=swap">
 <link rel="stylesheet" href="css/site.css">
 </head>
-<body data-mode="film" data-at="arrive">
+<body>
 
-<div id="stage" aria-hidden="true">
-  <img id="poster" src="img/arrive-s.webp" srcset="img/arrive-s.webp 1280w, img/arrive.webp 2400w" sizes="max(100vw, 178vh)" alt="">
-  <canvas id="lens"></canvas>
-  <div id="clips"></div>
-</div>
-<div class="shade" aria-hidden="true"></div>
-
-<header>
+<header id="top">
   <a class="mark" href="#film" id="to-film">Maray</a>
   <nav aria-label="Main">
+    <a href="#tour" id="to-tour">Step inside</a>
     <a href="#homes" id="to-homes">Homes</a>
-    <a href="#tour" id="to-tour">Villa tour</a>
     <button type="button" class="solid" id="to-visit">Book a visit</button>
   </nav>
 </header>
 
-<main>
-  <section id="film" aria-label="Film">
-    <div id="caption" aria-live="polite">
-      <h1 id="cap-title">Maray</h1>
-      <p id="cap-text">Forty-two homes around one lake, inside a golf course in Dubai.</p>
-      <div id="cap-acts" hidden>
-        <button type="button" class="solid" id="enter">Step inside</button>
-        <button type="button" class="line" id="choose">Choose a home</button>
+<main id="main">
+  <section id="film" aria-label="Fly in and walk through the villa">
+    <div id="stage">
+      <div id="picture" aria-hidden="true">
+        <img id="poster" src="img/arrive-s.webp" srcset="img/arrive-s.webp 1280w, img/arrive.webp 2400w" sizes="max(100vw, 178vh)" alt="">
+        <canvas id="lens"></canvas>
+        <div id="clips"></div>
       </div>
-    </div>
-    <div class="foot">
-      <nav id="chapters" aria-label="Scenes"></nav>
-      <button type="button" id="next"><span id="next-name">The lake</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 12.5 12 19l6.5-6.5"/></svg></button>
-    </div>
-    <p class="note">Concept project. Images, prices and availability are illustrative.</p>
-  </section>
-
-  <section id="tour" aria-label="Villa tour" hidden>
-    <div id="spots"></div>
-    <div class="room"><h2 id="room-name">Entrance</h2><p id="room-home">Lake villa</p></div>
-    <svg id="plan" viewBox="-2 -2 104 108" role="img" aria-label="Floor plan showing where you are"></svg>
-    <div class="bar">
-      <div id="rooms" role="group" aria-label="Rooms"></div>
-      <div id="mood" role="group" aria-label="Time of day">
-        <button type="button" data-mood="light">Day</button><button type="button" data-mood="dark">Evening</button>
-      </div>
+      <div class="shade" aria-hidden="true"></div>
+      <div id="captions"></div>
+      <nav id="rail" aria-label="Stops"></nav>
+      <svg id="plan" viewBox="-4 -4 108 122" role="img" aria-label="Floor plan showing where you are"></svg>
+      <p id="cue"><span id="cue-text">Scroll to fly in</span><i></i></p>
+      <div id="veil"></div>
     </div>
   </section>
 
-  <section id="homes" aria-label="Choose a home" hidden>
+  <section id="kinds" aria-labelledby="kinds-title">
+    <h2 id="kinds-title">Fourteen on the lake, twenty-eight on the course</h2>
+    <div id="kind-list"></div>
+  </section>
+
+  <section id="site" aria-labelledby="site-title">
+    <div class="wide" data-drift><img src="img/map.webp" srcset="img/map-s.webp 1280w, img/map.webp 2400w" sizes="100vw" loading="lazy" alt="Aerial view: homes around an oval lake with an island green, fairways outside"></div>
+    <div class="over"><h2 id="site-title">Pick your home from the air</h2><p>All 42, with size, price and availability.</p><button type="button" class="solid" id="choose">Open the map</button></div>
+  </section>
+
+  <footer>
+    <h2>Come and see it</h2>
+    <button type="button" class="solid" id="foot-visit">Book a visit</button>
+    <p class="big" aria-hidden="true">Maray</p>
+    <p class="note">Concept project. The place, images, prices and availability are illustrative, and the booking form sends nothing.</p>
+  </footer>
+</main>
+
+<section id="homes" aria-label="Choose a home" hidden>
     <div id="map"><div id="sheet"><img id="aerial" alt="Aerial view of the community: homes around an oval lake with an island green, golf fairways outside" draggable="false"><div id="pins"></div></div></div>
     <div class="filter" id="filter">
       <p id="count" aria-live="polite"></p><span id="hint" hidden>Drag the map, tap a number</span>
@@ -66,8 +66,8 @@
     </div>
     <div class="zoom"><button type="button" id="zin" aria-label="Zoom in">+</button><button type="button" id="zout" aria-label="Zoom out">−</button></div>
     <aside id="card" aria-label="Selected home" hidden></aside>
-  </section>
-</main>
+    <button type="button" class="back" id="map-close">Close map</button>
+</section>
 
 <dialog id="visit" aria-labelledby="visit-title">
   <form id="visit-form" novalidate>
