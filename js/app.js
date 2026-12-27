@@ -9,6 +9,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const LAST = STOPS.length - 1;
 const film = $('film'), stage = $('stage'), reel = makeReel($('lens'), $('clips'));
 let t = 0;            // where the camera is, in stops (2.5 is halfway from stop 2 to stop 3)
+const drift = []; let kinds = [0, 0];
 let home = null;      // home chosen on the map
 let side = null;      // the walk upstairs: { u, dir }
 
@@ -27,7 +28,7 @@ $('captions').innerHTML = ALL.map((s, i) => {
 const caps = [...$('captions').children].map((el) => ({ el, words: [...el.querySelectorAll('h1 span, h2 span')], rest: [...el.children].slice(1), last: -1 }));
 // x: how far the camera is past this caption's stop. Text rises in, holds, and leaves upwards with the move.
 function paintCap(c, x, first, last) {
-  const inn = first ? 1 : ramp(-0.26, -0.05, x), out = last ? 0 : ramp(0.1, 0.3, x), key = inn * 2 - out;
+  const inn = first ? 1 : ramp(-0.26, -0.05, x), out = last ? 0 : ramp(0.1, 0.3, x), key = inn * 10 - out;
   if (Math.abs(key - c.last) < 0.0005) return; c.last = key;
   const on = inn > 0.01 && out < 0.99; c.el.style.visibility = on ? 'visible' : 'hidden'; c.el.inert = !(inn > 0.6 && out < 0.4); if (!on) return;
   const n = c.words.length;
@@ -50,13 +51,20 @@ function paintGuides() {
 }
 
 /* ---------- camera ---------- */
-const span = () => film.offsetHeight - stage.offsetHeight;
+let filmH = 1, stageH = 1, viewH = 1; // measured once, not on every frame
+const span = () => filmH - stageH;
+function measure() {
+  filmH = film.offsetHeight; stageH = stage.offsetHeight; viewH = innerHeight; const y = scrollY;
+  for (const d of drift) { const r = d.el.getBoundingClientRect(); d.top = r.top + y; d.h = r.height; }
+  const k = $('kinds').getBoundingClientRect(); kinds = [k.top + y, k.bottom + y];
+}
 const target = () => clamp(scrollY / span()) * LAST;
 const topOf = (i) => (i / LAST) * span();
 // slower near a stop so there is time to look, never fully still
 const ease = (u) => 0.3 * u + 0.7 * (u * u * u * (u * (u * 6 - 15) + 10));
 const warp = (name, u) => { const w = WARPS[name]; if (!w) return u; const x = clamp(u) * (w.length - 1), i = Math.min(w.length - 2, x | 0); return w[i] + (w[i + 1] - w[i]) * (x - i); };
 
+let pace = 1, lead = 0, way = 1; // the point the camera follows, and which way it is going
 let pilot = null; // moves the page itself, so the visitor can take over at any moment
 function flyTo(i, secs) {
   const from = scrollY, to = topOf(i), d = Math.abs(to - from) / topOf(1); if (d < 0.01) return Promise.resolve();
@@ -66,7 +74,7 @@ function flyTo(i, secs) {
 function letGo() { if (pilot) { pilot.ok(); pilot = null; } }
 async function jump(i) {
   letGo(); side = null; $('veil').classList.add('on'); await wait(calm.matches ? 0 : 460);
-  scrollTo(0, topOf(i)); t = i; reel?.setDay(null); await Promise.race([reel?.still(STOPS[i].still).job, wait(2500)]); $('veil').classList.remove('on');
+  scrollTo(0, topOf(i)); t = lead = i; reel?.setDay(null); await Promise.race([reel?.still(STOPS[i].still).job, wait(2500)]); $('veil').classList.remove('on');
 }
 const goStop = (i) => (Math.abs(i - t) <= 2.2 && scrollY <= span() + 10 ? flyTo(i) : jump(i));
 $('rail').onclick = (e) => { const b = e.target.closest('button'); if (b) { if (side) side = null; goStop(+b.dataset.i); } };
@@ -108,54 +116,57 @@ function feed() {
 }
 
 /* ---------- each frame ---------- */
-const drift = [];
 let then = performance.now(), feedAt = 0, lastY = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = clamp((now - then) / 1000, 0, 0.05); then = now;
   if (pilot) { const x = clamp((now - pilot.start) / pilot.ms), e = x < 0.5 ? 2 * x * x : 1 - (2 - 2 * x) ** 2 / 2; scrollTo(0, pilot.from + (pilot.to - pilot.from) * e); if (x >= 1) letGo(); }
-  const y = scrollY, inFilm = y < film.offsetHeight;
+  const y = scrollY, inFilm = y < filmH;
   if (inFilm || Math.abs(target() - t) > 0.001) {
-    const goal = target(), step = (goal - t) * (calm.matches ? 1 : 1 - Math.exp(-dt * 6.5)), max = 1.1 * dt;
-    t += calm.matches ? step : clamp(step, -max, max); if (Math.abs(goal - t) < 0.0004) t = goal;
+    const goal = target(), was = t;
+    // two soft followers in a row: the camera gathers speed and settles like a crane, whatever the wheel does
+    if (calm.matches) t = lead = goal; else { const n = Math.min(LAST - 1, Math.floor(t)), clip = STOPS[n + 1].clip, room = reel?.room(clip, warp(clip, ease(t - n)), goal < t ? -1 : 1) ?? 1;
+      pace += (Math.max(0.015, room) - pace) * (1 - Math.exp(-dt * (room < pace ? 14 : 4))); // the camera never outruns the picture
+      const max = 1.25 * dt * pace; lead += clamp((goal - lead) * (1 - Math.exp(-dt * 15)), -max * 1.6, max * 1.6); t += clamp((lead - t) * (1 - Math.exp(-dt * 9)) * Math.min(1, pace * 1.5), -max, max) * (room > 0 ? 1 : 0.1); }
+    if (Math.abs(goal - t) < 0.0002) t = lead = goal; if (Math.abs(t - was) > 0.00005) way = Math.sign(t - was);
     let shown;
     if (side) {
-      t = 5; if (Math.abs(y - topOf(5)) > 2) scrollTo(0, topOf(5));
+      t = lead = 5; if (Math.abs(y - topOf(5)) > 2) scrollTo(0, topOf(5));
       side.u = calm.matches ? (side.dir > 0 ? 1 : 0) : clamp(side.u + (side.dir * dt) / (side.dir > 0 ? 5.5 : 2.8));
-      const u = side.u; shown = reel?.draw(now, dt, STOPS[5].still, UPSTAIRS.still, 'bedroom', warp('bedroom', ease(u)));
+      const u = side.u; shown = reel?.draw(now, dt, STOPS[5].still, UPSTAIRS.still, 'bedroom', warp('bedroom', ease(u)), side.dir);
       paintCap(caps[5], u * 1.2); paintCap(caps[LAST + 1], (u - 1) * 0.6, false, true);
       if (side.dir < 0 && u <= 0) { side = null; t = 5; }
     } else {
       t = clamp(t, 0, LAST); const i = Math.min(LAST - 1, Math.floor(t)), u = t - i, b = STOPS[i + 1];
-      shown = reel?.draw(now, dt, STOPS[i].still, b.still, b.clip, warp(b.clip, ease(u)));
+      shown = reel?.draw(now, dt, STOPS[i].still, b.still, b.clip, warp(b.clip, ease(u)), way, (way > 0 ? STOPS[i + 2] : STOPS[i])?.clip);
       for (let k = 0; k <= LAST; k++) paintCap(caps[k], t - k, !k, k === LAST); paintCap(caps[LAST + 1], -1);
       if (reel?.day && Math.abs(t - Math.round(t)) > 0.12) reel.setDay(null);
     }
     if (shown) $('lens').classList.add('on');
-    const near = Math.abs(t - Math.round(t)); stage.style.setProperty('--read', side ? 1 : (1 - ramp(0.2, 0.36, near)).toFixed(2)); paintGuides();
+    const near = Math.abs(t - Math.round(t)); $('read').style.opacity = side ? 1 : (1 - ramp(0.2, 0.36, near)).toFixed(3); paintGuides();
     const day = !!reel?.day; if (day !== frame.day) { frame.day = day; for (const b of document.querySelectorAll('[data-act=day]')) b.textContent = day ? 'Back to evening' : 'See it by day'; }
   }
   if (now > feedAt) { feedAt = now + 250; feed(); }
   if (y !== lastY) {
-    $('top').classList.toggle('away', y > film.offsetHeight - 80 && y > lastY); lastY = y;
-    const k = $('kinds').getBoundingClientRect(); body.classList.toggle('lit', k.top < 40 && k.bottom > 40);
+    $('top').classList.toggle('away', y > filmH - 80 && y > lastY); lastY = y;
+    body.classList.toggle('lit', kinds[0] - y < 40 && kinds[1] - y > 40);
   }
-  if (!calm.matches && y > film.offsetHeight - innerHeight * 1.5) for (const d of drift) {
-    const r = d.el.getBoundingClientRect(); if (r.bottom < -200 || r.top > innerHeight + 200) continue;
-    const p = clamp((innerHeight - r.top) / (innerHeight + r.height)); d.img.style.transform = `translateY(${d.wide ? (p - 0.5) * 12 : p * -13.5}%)`;
-    if (!d.wide) d.el.style.setProperty('--open', `${(1 - ramp(0, 0.42, p)) * 55}%`);
+  if (!calm.matches && y > filmH - viewH * 1.5) for (const d of drift) {
+    const top = d.top - y; if (top + d.h < -200 || top > viewH + 200) continue;
+    const p = clamp((viewH - top) / (viewH + d.h)); d.img.style.transform = `translate3d(0,${d.wide ? (p - 0.5) * 12 : p * -13.5}%,0)`;
+    if (!d.wide) d.cover.style.transform = `translate3d(0,${-ramp(0, 0.42, p) * 101}%,0)`;
   }
 }
 
 /* ---------- the three kinds of home ---------- */
 $('kind-list').innerHTML = Object.entries(TYPES).map(([k, x]) => {
   const g = HOMES.filter((h) => h.type === k), open = g.filter((h) => h.status === 'open'), from = Math.min(...open.map((h) => h.price));
-  return `<article class="kind"><div class="pic"><img src="img/${x.img}.webp" srcset="img/${x.img}-s.webp 1280w, img/${x.img}.webp 2400w" sizes="(max-width: 760px) 130vw, 62vw" loading="lazy" alt="${x.name} from outside"></div>
+  return `<article class="kind"><div class="pic"><img src="img/${x.img}.webp" srcset="img/${x.img}-s.webp 1280w, img/${x.img}.webp 2400w" sizes="(max-width: 760px) 130vw, 62vw" loading="lazy" alt="${x.name} from outside"><i></i></div>
   <div><h3>${x.name}</h3><p>${x.text}</p><dl><dt>Bedrooms</dt><dd>${x.beds}</dd><dt>Built area</dt><dd>${x.area} sq ft</dd><dt>Sample price</dt><dd>From AED ${from.toFixed(1)}M</dd><dt>Available</dt><dd>${open.length} of ${g.length}</dd></dl>
   <div class="acts"><button type="button" class="solid" data-map="${k}">See them on the map</button>${k === 'villa' ? '<button type="button" class="line" data-tour>Step inside</button>' : ''}</div></div></article>`;
 }).join('');
 $('kind-list').onclick = (e) => { const m = e.target.closest('[data-map]'); if (m) toHomes(m.dataset.map); if (e.target.closest('[data-tour]')) stepInside(); };
-for (const el of document.querySelectorAll('.pic')) drift.push({ el, img: el.firstElementChild });
+for (const el of document.querySelectorAll('.pic')) drift.push({ el, img: el.firstElementChild, cover: el.lastElementChild });
 drift.push({ el: $('site'), img: document.querySelector('.wide'), wide: true });
 
 function setHash(h) { const want = h === 'film' ? location.pathname + location.search : '#' + h; if (h === 'film' ? location.hash : location.hash !== want) history.replaceState(null, '', want); }
@@ -265,6 +276,8 @@ form.onsubmit = (e) => {
 history.scrollRestoration = 'manual';
 paintFilter(); if (reel) reel.still('arrive');
 if (matchMedia('(pointer: coarse)').matches) $('cue-text').textContent = 'Swipe up to fly in';
+measure(); new ResizeObserver(measure).observe(document.documentElement); addEventListener('resize', measure);
 requestAnimationFrame(frame);
+self.maray = { stats: () => reel?.stats(), at: () => t };
 const route = () => { const h = location.hash.slice(1); if (h === 'homes' && $('homes').hidden) toHomes('all'); if (h === 'tour') stepInside(); };
 addEventListener('hashchange', route); route();
