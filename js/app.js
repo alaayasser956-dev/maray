@@ -1,151 +1,164 @@
-import { CHAPTERS, TYPES, STATUS, HOMES, ROWS, ROOMS } from './data.js';
-import { makeLens, isCalm } from './lens.js';
+import { STOPS, UPSTAIRS, TYPES, STATUS, HOMES, ROWS } from './data.js';
+import { WARPS } from './warps.js';
+import { makeReel, calm } from './reel.js';
 
 const $ = (id) => document.getElementById(id), body = document.body;
-const lens = makeLens($('lens'));
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ramp = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-let mode = 'film', at = 0, busy = false, home = null;
+const LAST = STOPS.length - 1;
+const film = $('film'), stage = $('stage'), reel = makeReel($('lens'), $('clips'));
+let t = 0;            // where the camera is, in stops (2.5 is halfway from stop 2 to stop 3)
+let home = null;      // home chosen on the map
+let side = null;      // the walk upstairs: { u, dir }
 
-/* ---------- flying shots ---------- */
-const clips = {};
-function clip(name) {
-  if (clips[name]) return clips[name];
-  const v = document.createElement('video');
-  v.muted = v.playsInline = true; v.preload = 'auto'; v.setAttribute('playsinline', '');
-  const c = (clips[name] = { v, ready: false });
-  c.job = fetch(`video/${name}.mp4`).then((r) => { if (!r.ok) throw 0; return r.blob(); }).then((b) => new Promise((ok) => {
-    v.oncanplaythrough = () => { c.ready = true; ok(true); }; v.onerror = () => ok(false); v.src = URL.createObjectURL(b); v.load();
-  })).catch(() => { delete clips[name]; return false; });
-  $('clips').append(v); return c;
+/* ---------- captions, stops and floor plan ---------- */
+const split = (s, by) => (by ? [...s] : s.split(' ')).map((w) => `<span>${w}</span>`).join(by ? '' : ' ');
+const ALL = [...STOPS, UPSTAIRS];
+$('captions').innerHTML = ALL.map((s, i) => {
+  const tag = i ? 'h2' : 'h1', acts = [];
+  if (s.id === 'home') acts.push('<button type="button" class="solid" data-act="in">Step inside</button>');
+  if (s.up) acts.push('<button type="button" class="solid" data-act="up">Go upstairs</button>');
+  if (s.side) acts.push('<button type="button" class="solid" data-act="down">Back downstairs</button>');
+  if (s.end) acts.push('<button type="button" class="solid" data-act="homes">Choose your home</button>');
+  if (s.day) acts.push(`<button type="button" class="line" data-act="day" data-day="${s.day}">See it by day</button>`);
+  return `<div class="cap${i ? '' : ' first'}"><${tag} aria-label="${s.title}">${split(s.title, !i)}</${tag}><p>${s.text}</p>${acts.length ? `<div class="acts">${acts.join('')}</div>` : ''}</div>`;
+}).join('');
+const caps = [...$('captions').children].map((el) => ({ el, words: [...el.querySelectorAll('h1 span, h2 span')], rest: [...el.children].slice(1), last: -1 }));
+// x: how far the camera is past this caption's stop. Text rises in, holds, and leaves upwards with the move.
+function paintCap(c, x, first, last) {
+  const inn = first ? 1 : ramp(-0.26, -0.05, x), out = last ? 0 : ramp(0.1, 0.3, x), key = inn * 2 - out;
+  if (Math.abs(key - c.last) < 0.0005) return; c.last = key;
+  const on = inn > 0.01 && out < 0.99; c.el.style.visibility = on ? 'visible' : 'hidden'; c.el.inert = !(inn > 0.6 && out < 0.4); if (!on) return;
+  const n = c.words.length;
+  c.words.forEach((w, i) => { const a = ramp((i / n) * 0.5, (i / n) * 0.5 + 0.5, inn), b = ramp((i / n) * 0.4, (i / n) * 0.4 + 0.6, out); w.style.transform = calm.matches ? '' : `translateY(${(1 - a) * 115 - b * 115}%)`; });
+  c.rest.forEach((e, i) => { const a = ramp(0.3 + i * 0.12, 0.85 + i * 0.07, inn); e.style.opacity = a * (1 - ramp(0, 0.6, out)); e.style.transform = calm.matches ? '' : `translateY(${(1 - a) * 26 - out * 34}px)`; });
 }
-lens.marks.push((r) => { for (const n in clips) Object.assign(clips[n].v.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' }); });
+$('rail').innerHTML = STOPS.map((s, i) => `<button type="button" data-i="${i}"><span>${s.name}</span><i></i></button>`).join('');
+$('plan').innerHTML = '<rect class="pool" x="14" y="-1" width="40" height="14" rx="2"/><path d="M4 20H96V98H62M46 98H4V20M4 58H38V98M70 98V58H96"/><path class="walk"/><circle r="5"/>';
+const walk = $('plan').querySelector('.walk'), me = $('plan').querySelector('circle');
+let railAt = -1;
+function paintGuides() {
+  const i = Math.round(t);
+  if (i !== railAt) { railAt = i; [...$('rail').children].forEach((b, k) => (k === i ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'))); }
+  $('cue').classList.toggle('off', t > 0.06); body.classList.toggle('top', t < 0.3);
+  const upstairs = side && side.u > 0.55; $('plan').classList.toggle('on', t > 4.35);
+  if (t < 4.2) return;
+  const pts = STOPS.slice(4).map((s) => s.dot), k = Math.min(Math.floor(t) - 4, pts.length - 2), u = clamp(t - 4 - k), a = pts[Math.max(0, k)], b = pts[Math.max(0, k) + 1];
+  let at = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]; walk.setAttribute('d', `M${[...pts.slice(0, Math.max(0, k) + 1), at].map((p) => p.join(' ')).join('L')}`);
+  if (upstairs) at = UPSTAIRS.dot; walk.style.opacity = upstairs ? 0 : 1; me.setAttribute('cx', at[0]); me.setAttribute('cy', at[1]);
+}
 
-let hurry = null;
-// Fly to a still. Falls back to a push through the picture if the clip cannot play.
-async function fly(name, still) {
-  const soft = () => lens.show(still, { time: 1.6 });
-  if (isCalm()) return soft();
-  const c = clip(name), ok = c.ready || (await Promise.race([c.job, wait(3500)]));
-  if (!ok) return soft();
-  const { v } = c; v.style.transition = 'none'; v.currentTime = 0;
-  const swap = lens.load(still);
-  try { await v.play(); } catch { return soft(); }
-  v.style.opacity = 1;
-  await new Promise((r) => { hurry = () => { v.playbackRate = 3; }; v.onended = r; setTimeout(r, 9000); });
-  hurry = null; v.playbackRate = 1; await swap; await lens.show(still, { cut: true }); await wait(40);
-  v.style.transition = 'opacity .7s'; v.style.opacity = 0;
-}
+/* ---------- camera ---------- */
+const span = () => film.offsetHeight - stage.offsetHeight;
+const target = () => clamp(scrollY / span()) * LAST;
+const topOf = (i) => (i / LAST) * span();
+// slower near a stop so there is time to look, never fully still
+const ease = (u) => 0.3 * u + 0.7 * (u * u * u * (u * (u * 6 - 15) + 10));
+const warp = (name, u) => { const w = WARPS[name]; if (!w) return u; const x = clamp(u) * (w.length - 1), i = Math.min(w.length - 2, x | 0); return w[i] + (w[i + 1] - w[i]) * (x - i); };
 
-/* ---------- film ---------- */
-$('chapters').innerHTML = CHAPTERS.map((c, i) => `<button type="button" data-i="${i}">${c.name}</button>`).join('');
-const cap = $('caption');
-function paintChapter() {
-  const c = CHAPTERS[at], n = CHAPTERS[at + 1];
-  body.dataset.at = c.id; $('cap-title').textContent = c.title; $('cap-text').textContent = c.text;
-  $('cap-acts').hidden = !!n; $('next').disabled = !n; $('next-name').textContent = n ? n.name : '';
-  [...$('chapters').children].forEach((b, i) => { b.style.setProperty('--p', i <= at ? '100%' : '0%'); if (i === at) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+let pilot = null; // moves the page itself, so the visitor can take over at any moment
+function flyTo(i, secs) {
+  const from = scrollY, to = topOf(i), d = Math.abs(to - from) / topOf(1); if (d < 0.01) return Promise.resolve();
+  if (calm.matches) { scrollTo(0, to); return Promise.resolve(); }
+  return new Promise((ok) => { pilot = { from, to, start: performance.now(), ms: (secs || 1 + d * 3) * 1000, ok }; });
 }
-async function go(i) {
-  if (busy) { hurry?.(); return; }
-  if (i === at || i < 0 || i >= CHAPTERS.length) return;
-  busy = true; $('next').setAttribute('aria-busy', 'true'); cap.classList.add('out'); lens.aim(0.5);
-  const c = CHAPTERS[i], step = i === at + 1;
-  if (step) await fly(c.clip, c.id); else await lens.show(c.id, { time: 1.4 });
-  at = i; paintChapter(); cap.classList.remove('out'); $('next').removeAttribute('aria-busy');
-  const n = CHAPTERS[at + 1]; if (n) { clip(n.clip); lens.load(n.id); } else { clip('enter'); lens.load('hall-dark'); }
-  await wait(350); busy = false;
+function letGo() { if (pilot) { pilot.ok(); pilot = null; } }
+async function jump(i) {
+  letGo(); side = null; $('veil').classList.add('on'); await wait(calm.matches ? 0 : 460);
+  scrollTo(0, topOf(i)); t = i; reel?.setDay(null); await Promise.race([reel?.still(STOPS[i].still).job, wait(2500)]); $('veil').classList.remove('on');
 }
-$('chapters').onclick = (e) => { const b = e.target.closest('button'); if (b) go(+b.dataset.i); };
-$('next').onclick = () => go(at + 1);
-
-/* one move per wheel gesture or swipe */
-let spin = 0, quiet;
-addEventListener('wheel', (e) => {
-  if (mode !== 'film' || $('visit').open) return;
-  clearTimeout(quiet); quiet = setTimeout(() => (spin = 0), 160);
-  if (busy || spin === null) { spin = null; return; }
-  spin += e.deltaY; if (Math.abs(spin) > 50) { go(at + Math.sign(spin)); spin = null; }
-}, { passive: true });
-let drag = null;
-$('stage').addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, l: e.clientX }; $('stage').setPointerCapture(e.pointerId); });
-$('stage').addEventListener('pointermove', (e) => { if (drag) { lens.pan(e.clientX - drag.l); drag.l = e.clientX; } });
-$('stage').addEventListener('pointerup', (e) => {
-  if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = null;
-  if (mode === 'film' && e.pointerType !== 'mouse' && Math.abs(dy) > 45 && Math.abs(dy) > Math.abs(dx) * 1.3) go(at + (dy < 0 ? 1 : -1));
-});
-$('stage').addEventListener('pointercancel', () => (drag = null));
-addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') lens.look((e.clientX / innerWidth - 0.5) * 2, (e.clientY / innerHeight - 0.5) * 2); });
-addEventListener('keydown', (e) => {
-  if ($('visit').open || /INPUT|SELECT/.test(e.target.tagName)) return;
-  const d = { ArrowDown: 1, ArrowRight: 1, PageDown: 1, ArrowUp: -1, ArrowLeft: -1, PageUp: -1 }[e.key];
-  if (mode === 'film' && (d || (e.key === ' ' && e.target === body))) { e.preventDefault(); go(at + (d || 1)); }
-  if (mode === 'tour' && d) { e.preventDefault(); const i = ROOMS.findIndex((r) => r.id === room); visitRoom(ROOMS[(i + d + ROOMS.length) % ROOMS.length].id); }
-  if (mode === 'homes' && e.key === 'Escape') pick(null);
-});
-
-/* ---------- modes ---------- */
-function setMode(m) {
-  mode = m; body.dataset.mode = m;
-  for (const s of ['film', 'tour', 'homes']) $(s).hidden = s !== m;
-  for (const [id, x] of [['to-homes', 'homes'], ['to-tour', 'tour']]) if (x === m) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
-  const want = '#' + m; if (location.hash !== want && !(m === 'film' && !location.hash)) history.replaceState(null, '', want);
-}
-async function toFilm(i = 0) {
-  if (busy) return; busy = true;
-  at = i; paintChapter(); setMode('film'); cap.classList.remove('out'); lens.aim(0.5); clip(CHAPTERS[1].clip);
-  await lens.show(CHAPTERS[i].id, { time: 1.2 }); busy = false;
-}
-$('to-film').onclick = (e) => { e.preventDefault(); toFilm(); };
-$('to-homes').onclick = (e) => { e.preventDefault(); toHomes(); };
-$('to-tour').onclick = (e) => { e.preventDefault(); if (mode !== 'tour') enterVilla(null); };
-$('choose').onclick = () => toHomes();
-$('enter').onclick = () => enterVilla(null);
-
-/* ---------- villa tour ---------- */
-let room = 'hall', mood = 'dark';
-$('rooms').innerHTML = ROOMS.map((r) => `<button type="button" data-room="${r.id}">${r.name}</button>`).join('');
-$('plan').innerHTML = '<rect class="pool" x="14" y="2" width="44" height="13" rx="2"/><path d="M4 20H96V98H4Z"/><path d="M66 20V44M4 58H38V98M66 98V58H96" fill="none"/><circle id="me" r="5.5" cx="54" cy="78"/><text id="floor" x="50" y="112" hidden></text>';
-const spots = $('spots');
-let live = [];
-function paintRoom() {
-  const r = ROOMS.find((x) => x.id === room);
-  $('room-name').textContent = r.name; $('room-home').textContent = `Lake villa${home ? ' ' + home.n : ''}, ${r.up ? 'upper' : 'ground'} floor`;
-  for (const b of $('rooms').children) b.setAttribute('aria-pressed', b.dataset.room === room);
-  for (const b of $('mood').children) b.setAttribute('aria-pressed', b.dataset.mood === mood);
-  $('me').setAttribute('cx', r.dot[0]); $('me').setAttribute('cy', r.dot[1]);
-  $('me').style.cx = r.dot[0] + 'px'; $('me').style.cy = r.dot[1] + 'px';
-  spots.innerHTML = r.go.map(([to]) => `<button type="button" data-room="${to}"><i></i><span>${ROOMS.find((x) => x.id === to).name}</span></button>`).join('');
-  live = r.go.map(([, x, y], i) => ({ el: spots.children[i], x: x / 100, y: y / 100 }));
-}
-lens.marks.push((r) => {
-  if (mode !== 'tour') return;
-  for (const s of live) {
-    const raw = r.x + s.x * r.w, x = Math.min(innerWidth - 26, Math.max(26, raw)), y = Math.min(Math.max(r.y + s.y * r.h, 90), innerHeight - 210), left = x > innerWidth - 170;
-    s.el.classList.toggle('left', left);
-    s.el.style.transform = `translate(${x}px,${y - 22}px)${left ? ' translateX(-100%)' : ''}`;
-  }
-});
-const FOCUS = { hall: 0.5, living: 0.42, kitchen: 0.52, bedroom: 0.38, terrace: 0.45 };
-async function visitRoom(id) {
-  if (busy || id === room) return; busy = true; spots.style.opacity = 0;
-  const from = live.find((s) => s.el.dataset.room === id); if (from) lens.aim(from.x);
-  await lens.show(`${id}-${mood}`, { time: 1.7 });
-  room = id; lens.aim(FOCUS[id]); paintRoom(); spots.style.opacity = 1; busy = false; warm();
-}
-const warm = () => ROOMS.find((r) => r.id === room).go.forEach(([to]) => lens.load(`${to}-${mood}`));
-$('rooms').onclick = spots.onclick = (e) => { const b = e.target.closest('button'); if (b) visitRoom(b.dataset.room); };
-$('mood').onclick = async (e) => {
-  const m = e.target.closest('button')?.dataset.mood; if (!m || m === mood || busy) return;
-  busy = true; mood = m; paintRoom(); await lens.show(`${room}-${mood}`, { time: 1.6, side: true }); busy = false; warm();
+const goStop = (i) => (Math.abs(i - t) <= 2.2 && scrollY <= span() + 10 ? flyTo(i) : jump(i));
+$('rail').onclick = (e) => { const b = e.target.closest('button'); if (b) { if (side) side = null; goStop(+b.dataset.i); } };
+async function stepInside() { setHash('tour'); if (t < 3.9 || t > 4.9 || scrollY > span() + 10) await jump(4); const c = reel?.clip('enter'); if (c && !c.ready) await Promise.race([c.job, wait(6000)]); flyTo(5, 6); }
+$('to-tour').onclick = (e) => { e.preventDefault(); stepInside(); };
+$('to-film').onclick = (e) => { e.preventDefault(); setHash('film'); jump(0); };
+$('captions').onclick = (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act;
+  if (act === 'in') stepInside();
+  if (act === 'homes') toHomes('all');
+  if (act === 'up') { letGo(); reel?.setDay(null); reel?.clip('bedroom'); scrollTo(0, topOf(5)); side = { u: 0, dir: 1 }; }
+  if (act === 'down') goDown();
+  if (act === 'day') reel?.setDay(reel.day ? null : b.dataset.day);
 };
-async function enterVilla(h) {
-  if (busy) return; busy = true; home = h; room = 'hall'; mood = 'dark'; cap.classList.add('out'); lens.aim(0.5);
-  $('homes').hidden = true; $('film').hidden = true; $('tour').hidden = true; body.dataset.at = 'home'; body.dataset.mode = 'enter';
-  clip('enter');
-  if (!(mode === 'film' && at === CHAPTERS.length - 1)) await lens.show('home', { time: 1.2 });
-  mode = 'enter'; await fly('enter', 'hall-dark');
-  paintRoom(); setMode('tour'); spots.style.opacity = 1; busy = false; warm(); lens.load('hall-light');
+function goDown() { if (side) { side.dir = -1; reel?.setDay(null); } }
+
+/* scrolling while upstairs walks back down */
+const held = (e) => { if (!side || !$('homes').hidden || $('visit').open) return false; e.preventDefault(); if (side.u > 0.6 && (e.type !== 'wheel' || Math.abs(e.deltaY) > 8)) goDown(); return true; };
+addEventListener('wheel', (e) => { letGo(); held(e); }, { passive: false });
+addEventListener('touchmove', (e) => { letGo(); held(e); }, { passive: false });
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('homes').hidden && !$('visit').open) { sel ? (pick(null), place(true)) : $('map-close').click(); return; }
+  if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key) && !/INPUT|SELECT|BUTTON|A/.test(e.target.tagName)) { letGo(); held(e); }
+});
+addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') reel?.look((e.clientX / innerWidth - 0.5) * 2, (e.clientY / innerHeight - 0.5) * 2); });
+
+/* loads the shots around the camera first, then the rest, and lets go of far ones */
+let loading = 0;
+function feed() {
+  if (!reel || calm.matches) return;
+  const i = Math.floor(t + 0.0001), order = [i + 1, i, i + 2, i + 3].filter((k) => k >= 1 && k <= LAST).map((k) => STOPS[k].clip);
+  for (const n of order) if (!reel.clips[n] && loading < 2) {
+    loading++; const first = n === STOPS[1].clip;
+    reel.clip(n, first ? (p) => { if (p < 1) $('cue-text').textContent = `Loading the flight ${Math.round(p * 100)}%`; } : null).job.then(() => { loading--; if (first) $('cue-text').textContent = 'Scroll to fly in'; });
+  }
+  for (const n in reel.clips) { const k = STOPS.findIndex((s) => s.clip === n); if (k > 0 && (k < i - 1 || k > i + 4)) reel.drop(n); if (n === 'bedroom' && (t < 4 || t > 6.5)) reel.drop(n); }
+  for (const k of [i, i + 1, i + 2, i - 1]) if (STOPS[k]) reel.still(STOPS[k].still);
+  if (t > 4.6 && t < 5.4 && !loading) { reel.clip('bedroom'); reel.still(UPSTAIRS.still); }
 }
+
+/* ---------- each frame ---------- */
+const drift = [];
+let then = performance.now(), feedAt = 0, lastY = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = clamp((now - then) / 1000, 0, 0.05); then = now;
+  if (pilot) { const x = clamp((now - pilot.start) / pilot.ms), e = x < 0.5 ? 2 * x * x : 1 - (2 - 2 * x) ** 2 / 2; scrollTo(0, pilot.from + (pilot.to - pilot.from) * e); if (x >= 1) letGo(); }
+  const y = scrollY, inFilm = y < film.offsetHeight;
+  if (inFilm || Math.abs(target() - t) > 0.001) {
+    const goal = target(), step = (goal - t) * (calm.matches ? 1 : 1 - Math.exp(-dt * 6.5)), max = 1.1 * dt;
+    t += calm.matches ? step : clamp(step, -max, max); if (Math.abs(goal - t) < 0.0004) t = goal;
+    let shown;
+    if (side) {
+      t = 5; if (Math.abs(y - topOf(5)) > 2) scrollTo(0, topOf(5));
+      side.u = calm.matches ? (side.dir > 0 ? 1 : 0) : clamp(side.u + (side.dir * dt) / 5.5);
+      const u = side.u; shown = reel?.draw(now, dt, STOPS[5].still, UPSTAIRS.still, 'bedroom', warp('bedroom', ease(u)));
+      paintCap(caps[5], u * 1.2); paintCap(caps[LAST + 1], (u - 1) * 0.6, false, true);
+      if (side.dir < 0 && u <= 0) { side = null; t = 5; }
+    } else {
+      t = clamp(t, 0, LAST); const i = Math.min(LAST - 1, Math.floor(t)), u = t - i, b = STOPS[i + 1];
+      shown = reel?.draw(now, dt, STOPS[i].still, b.still, b.clip, warp(b.clip, ease(u)));
+      for (let k = 0; k <= LAST; k++) paintCap(caps[k], t - k, !k, k === LAST); paintCap(caps[LAST + 1], -1);
+      if (reel?.day && Math.abs(t - Math.round(t)) > 0.12) reel.setDay(null);
+    }
+    if (shown) $('lens').classList.add('on');
+    const near = Math.abs(t - Math.round(t)); stage.style.setProperty('--read', side ? 1 : (1 - ramp(0.2, 0.36, near)).toFixed(2)); paintGuides();
+    const day = !!reel?.day; if (day !== frame.day) { frame.day = day; for (const b of document.querySelectorAll('[data-act=day]')) b.textContent = day ? 'Back to evening' : 'See it by day'; }
+  }
+  if (now > feedAt) { feedAt = now + 250; feed(); }
+  if (y !== lastY) {
+    $('top').classList.toggle('away', y > film.offsetHeight - 80 && y > lastY); lastY = y;
+    const k = $('kinds').getBoundingClientRect(); body.classList.toggle('lit', k.top < 40 && k.bottom > 40);
+  }
+  if (!calm.matches && y > film.offsetHeight - innerHeight * 1.5) for (const d of drift) {
+    const r = d.el.getBoundingClientRect(); if (r.bottom < -200 || r.top > innerHeight + 200) continue;
+    const p = clamp((innerHeight - r.top) / (innerHeight + r.height)); d.img.style.transform = `translateY(${d.wide ? (p - 0.5) * 12 : p * -13.5}%)`;
+    if (!d.wide) d.el.style.setProperty('--open', `${(1 - ramp(0, 0.42, p)) * 55}%`);
+  }
+}
+
+/* ---------- the three kinds of home ---------- */
+$('kind-list').innerHTML = Object.entries(TYPES).map(([k, x]) => {
+  const g = HOMES.filter((h) => h.type === k), open = g.filter((h) => h.status === 'open'), from = Math.min(...open.map((h) => h.price));
+  return `<article class="kind"><div class="pic"><img src="img/${x.img}.webp" srcset="img/${x.img}-s.webp 1280w, img/${x.img}.webp 2400w" sizes="(max-width: 760px) 130vw, 62vw" loading="lazy" alt="${x.name} from outside"></div>
+  <div><h3>${x.name}</h3><p>${x.text}</p><dl><dt>Bedrooms</dt><dd>${x.beds}</dd><dt>Built area</dt><dd>${x.area} sq ft</dd><dt>Sample price</dt><dd>From AED ${from.toFixed(1)}M</dd><dt>Available</dt><dd>${open.length} of ${g.length}</dd></dl>
+  <div class="acts"><button type="button" class="solid" data-map="${k}">See them on the map</button>${k === 'villa' ? '<button type="button" class="line" data-tour>Step inside</button>' : ''}</div></div></article>`;
+}).join('');
+$('kind-list').onclick = (e) => { const m = e.target.closest('[data-map]'); if (m) toHomes(m.dataset.map); if (e.target.closest('[data-tour]')) stepInside(); };
+for (const el of document.querySelectorAll('.pic')) drift.push({ el, img: el.firstElementChild });
+drift.push({ el: $('site'), img: document.querySelector('.wide'), wide: true });
+
+function setHash(h) { const want = h === 'film' ? location.pathname + location.search : '#' + h; if (h === 'film' ? location.hash : location.hash !== want) history.replaceState(null, '', want); }
 
 /* ---------- map of homes ---------- */
 let type = 'all', only = false, sel = null, view = { s: 1, x: 0, y: 0 };
@@ -182,8 +195,9 @@ function focusOn(x, y, s) {
   const { w, h } = base(), phone = innerWidth <= 760;
   view.s = s; view.x = (phone ? innerWidth / 2 : (innerWidth - (sel ? 400 : 0)) / 2) - (x / 100) * w * s; view.y = innerHeight * (phone && sel ? 0.17 : 0.5) - (y / 100) * h * s; place(true);
 }
-function toHomes() {
-  if (busy) return; setMode('homes');
+function toHomes(kind) {
+  setHash('homes'); $('homes').hidden = false; $('main').inert = true; $('top').inert = true; body.classList.add('held'); $('map-close').focus({ preventScroll: true });
+  if (typeof kind === 'string') type = kind;
   if (!$('aerial').src) { const i = $('aerial'); i.srcset = 'img/map-s.webp 1280w, img/map.webp 2400w'; i.sizes = 'max(100vw, 178vh)'; i.src = 'img/map.webp'; }
   view = { s: 1, x: (innerWidth - base().w) / 2, y: innerWidth > 760 ? -22 : (innerHeight - base().h) / 2 - 70 }; pick(null); paintFilter(); place(false);
 }
@@ -195,9 +209,9 @@ function pick(h, { zoom = true } = {}) {
   <div class="acts">${h.type === 'villa' ? '<button type="button" class="solid" data-do="in">Step inside</button>' : ''}<button type="button" class="${h.type === 'villa' ? 'line' : 'solid'}" data-do="visit">${h.status === 'open' ? 'Book a visit' : 'Ask about similar homes'}</button></div></div>`;
   card.scrollTop = 0; card.style.animation = 'none'; card.offsetWidth; card.style.animation = '';
   if (zoom) focusOn(h.x, h.y, 2.6); else paintPins();
-  if (h.type === 'villa') { clip('enter'); lens.load('home'); }
+  if (h.type === 'villa') reel?.clip('enter');
 }
-card.onclick = (e) => { if (e.target.closest('.x')) { pick(null); place(true); } const d = e.target.closest('[data-do]')?.dataset.do; if (d === 'in') enterVilla(sel); if (d === 'visit') openVisit(sel); };
+card.onclick = (e) => { if (e.target.closest('.x')) { pick(null); place(true); } const d = e.target.closest('[data-do]')?.dataset.do; if (d === 'in') { home = sel; closeMap(); stepInside(); } if (d === 'visit') openVisit(sel); };
 $('types').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; type = b.dataset.t; if (sel && !fits(sel)) pick(null); paintFilter();
   const f = type !== 'all' && innerWidth <= 760 && HOMES.find((h) => fits(h) && h.status === 'open'); if (f) focusOn(f.x, f.y, 1); };
 $('only-open').onchange = (e) => { only = e.target.checked; if (sel && !fits(sel)) pick(null); paintFilter(); };
@@ -218,7 +232,11 @@ pins.addEventListener('click', (e) => {
   const [a, z] = ROWS[b.dataset.row], g = HOMES.slice(a - 1, z); pick(null); focusOn((g[0].x + g[g.length - 1].x) / 2, (g[0].y + g[g.length - 1].y) / 2, innerWidth <= 760 ? 2.3 : z - a > 1 ? 4.2 : 3.4);
 });
 pins.addEventListener('focusin', () => { map.scrollLeft = map.scrollTop = 0; });
-addEventListener('resize', () => { if (mode === 'homes') place(false); });
+addEventListener('resize', () => { if (!$('homes').hidden) place(false); });
+function closeMap() { $('homes').hidden = true; $('main').inert = false; $('top').inert = false; body.classList.remove('held'); setHash('film'); }
+$('map-close').onclick = () => { closeMap(); $('to-homes').focus({ preventScroll: true }); };
+$('choose').onclick = () => toHomes('all');
+$('to-homes').onclick = (e) => { e.preventDefault(); toHomes('all'); };
 
 /* ---------- visit ---------- */
 const dlg = $('visit'), form = $('visit-form');
@@ -229,7 +247,7 @@ function openVisit(h) {
   if (h) { $('v-home').value = `${TYPES[h.type].name} ${h.n}`; if (h.status !== 'open') $('v-home').value = 'Any home'; }
   dlg.showModal();
 }
-$('to-visit').onclick = () => openVisit(mode === 'homes' ? sel : home);
+$('to-visit').onclick = $('foot-visit').onclick = () => openVisit(home);
 $('visit-close').onclick = $('visit-ok').onclick = () => dlg.close();
 dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
 form.onsubmit = (e) => {
@@ -244,7 +262,9 @@ form.onsubmit = (e) => {
 };
 
 /* ---------- start ---------- */
-paintChapter(); paintFilter();
-lens.show('arrive', { cut: true }).then(() => { clip('lake'); lens.load('lake'); });
-const route = () => { const h = location.hash.slice(1); if (h === mode) return; if (h === 'homes') toHomes(); else if (h === 'tour') enterVilla(null); else if (h === 'film') toFilm(); };
+history.scrollRestoration = 'manual';
+paintFilter(); if (reel) reel.still('arrive');
+if (matchMedia('(pointer: coarse)').matches) $('cue-text').textContent = 'Swipe up to fly in';
+requestAnimationFrame(frame);
+const route = () => { const h = location.hash.slice(1); if (h === 'homes' && $('homes').hidden) toHomes('all'); if (h === 'tour') stepInside(); };
 addEventListener('hashchange', route); route();
