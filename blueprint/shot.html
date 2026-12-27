@@ -1,0 +1,13 @@
+<!DOCTYPE html><style>body{margin:0;overflow:hidden}canvas{width:100vw;height:100vh;display:block}</style><canvas id=c></canvas>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';import {makeStage} from './js/stage.js';import * as W from './js/world.js';import {buildInterior} from './js/interior.js';import {FILM} from './js/film.js';
+const st=makeStage(c);const L=new THREE.TextureLoader();let left=5;const load=n=>L.load('img/tex-'+n+'.jpg',()=>left--);
+const w=W.buildWorld(st.renderer,load),int=buildInterior(w,load);w.water.material.uniforms.time.value=4;
+window.W=W;window.OFF=(i,s,f,y)=>{const h=W.homes[i],a=Math.sin(h.rot),c=Math.cos(h.rot);return [h.x+s*c+f*a,y,h.z-s*a+f*c]};window.go=(o)=>{let t=o.time;w.indoor=!!o.stop&&o.stop!='terrace';if(o.stop){int.group.visible=true;t=int.setMood(o.mood);const s=int.stops[o.stop];st.camera.position.copy(int.at(s.p));st.camera.lookAt(int.at(s.l));st.camera.fov=o.fov||58;w.shadowAt(W.SHOW.x,W.SHOW.z,26)}else{int.group.visible=false;const f=o.film?FILM[o.film]:o;if(o.h){f.p=OFF(o.h,...o.a);f.l=OFF(o.h,...o.b);f.sh=[f.l[0],f.l[2],60]};st.camera.position.set(...f.p);st.camera.lookAt(...f.l);st.camera.fov=f.fov;t=o.time??f.time;w.shadowAt(f.sh?f.sh[0]:0,f.sh?f.sh[1]:0,f.sh?f.sh[2]:330)}
+w.setTime(t,true);st.frame();st.renderer.render(w.scene,st.camera);return st.renderer.info.render};
+const dm=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});dm.toneMapped=false;dm.fog=false;dm.onBeforeCompile=q=>{q.vertexShader=q.vertexShader.replace('void main() {','varying float vz;void main() {').replace('#include <project_vertex>','#include <project_vertex>\nvz=-mvPosition.z;');q.fragmentShader=q.fragmentShader.replace('void main() {','varying float vz;uniform float kk;void main() {').replace('#include <opaque_fragment>','gl_FragColor=vec4(vec3(kk/vz),1.);').replace('#include <colorspace_fragment>','');q.uniforms.kk=dm.kk};dm.kk={value:10};
+window.depth=(o)=>{go(o);dm.kk.value=o.k;w.showGroup.traverse(m=>{if(o.film&&(m.name=='glass'||m.name=='glassR'))m.visible=false;});w.water.visible=false;const fl=new THREE.Mesh(w.water.geometry,dm);fl.rotation.copy(w.water.rotation);fl.position.copy(w.water.position);w.scene.add(fl);w.scene.overrideMaterial=dm;st.renderer.render(w.scene,st.camera);w.scene.overrideMaterial=null;w.scene.remove(fl);w.water.visible=true;return {calls:0,triangles:0}};
+window.pins=(o)=>{go(o);return W.homes.map(h=>{const v=new THREE.Vector3(h.x,h.type=='town'?6:h.type=='twin'?5:5,h.z).project(st.camera);return [h.n,h.type,+((v.x+1)/2*100).toFixed(2),+((1-v.y)/2*100).toFixed(2)]})};
+window.ready=()=>left<=0;
+</script>
